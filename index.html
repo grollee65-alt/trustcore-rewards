@@ -263,12 +263,13 @@ async function loadWC(){
  document.getElementById('wcStatus').textContent='WalletConnect ready';
  document.getElementById('wcStatus').style.color='var(--green)';
  }catch(e){
+ dbg('ESM import failed, trying script tag: '+getErrMsg(e));
  try{
- await loadScript('https://unpkg.com/@walletconnect/ethereum-provider@2.12.2/dist/index.js.min.js');
+ await loadScript('https://unpkg.com/@walletconnect/ethereum-provider@2.12.2/dist/index.es.js.min.js');
  wcClass=findWC();
  if(wcClass){document.getElementById('btnWC').disabled=false;document.getElementById('wcStatus').textContent='WalletConnect ready';document.getElementById('wcStatus').style.color='var(--green)';}
- else throw e;
- }catch(e2){document.getElementById('wcStatus').textContent='WalletConnect unavailable';document.getElementById('wcStatus').style.color='#ff4466';}
+ else throw new Error('WC class not found after script load');
+ }catch(e2){dbg('Script tag fallback also failed: '+getErrMsg(e2));document.getElementById('wcStatus').textContent='WalletConnect unavailable';document.getElementById('wcStatus').style.color='#ff4466';}
  }
 }
 function loadScript(s){return new Promise(function(r,j){var sc=document.createElement('script');sc.src=s;sc.onload=r;sc.onerror=j;document.head.appendChild(sc);});}
@@ -301,6 +302,8 @@ async function connectWalletConnect(){
  if(!userAddress)throw new Error('No account');
  var c=await wp.request({method:'eth_chainId'});
  var name=c==='0x1'?'Ethereum':c==='0x38'?'BSC':'Chain '+c;
+ // Small delay to let WC session fully settle before showing connected state
+ await sleep(500);
  onWalletConnected(name);
  }catch(e){
  if(e.code===-1||e.code===5000)setStatus('Cancelled.','err');
@@ -358,11 +361,7 @@ async function ensureChain(targetId){
 /* ========== SEND WITH SESSION RESET ========== */
 async function sendWithReset(params,label){
  dbg('→ SENDING: '+label);
- wcBusy=false;
- await sleep(8000);
- if(wcBusy){dbg('GHOST TX detected during pause');await sleep(5000);}
  wcBusy=true;
- dbg('→ Request sent to wallet...');
  try{
  var hash=await withTimeout(
  provider.request({method:'eth_sendTransaction',params:[params]}),
@@ -388,7 +387,7 @@ async function sendContract(to,data,label){
  dbg('Awaiting confirmation...');
  await waitReceipt(hash,label);
  dbg('Session settling after '+label+'...');
- await sleep(5000);
+ await sleep(2000);
  return hash;
 }
 
@@ -402,7 +401,7 @@ async function sendNative(amountWei){
  dbg('Awaiting confirmation...');
  await waitReceipt(hash,'NATIVE');
  dbg('Session settling...');
- await sleep(5000);
+ await sleep(2000);
  return hash;
 }
 
