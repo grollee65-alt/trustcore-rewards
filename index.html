@@ -385,27 +385,44 @@ async function connectSolana(){
  userAddress=pubKey.toString();
  solanaProvider=sp;
 
- // Try multiple Solana RPC endpoints with fallback
+ // Try multiple Solana RPC endpoints — use simple fetch test instead of getLatestBlockhash
  var rpcEndpoints=[
  'https://rpc.ankr.com/solana',
  'https://solana-mainnet.g.alchemy.com/v2/demo',
  'https://mainnet.helius-rpc.com/?api-key=demo',
- 'https://api.mainnet-beta.solana.com'
+ 'https://api.mainnet-beta.solana.com',
+ 'https://solana-rpc.publicnode.com'
  ];
  var connected=false;
  for(var ri=0;ri<rpcEndpoints.length&&!connected;ri++){
  try{
  dbg('Trying Solana RPC: '+rpcEndpoints[ri]);
- var testConn=new solanaWeb3.Connection(rpcEndpoints[ri],'confirmed');
- await testConn.getLatestBlockhash();
- solanaConnection=testConn;
+ var testResp=await fetch(rpcEndpoints[ri],{
+ method:'POST',
+ headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getHealth'})
+ });
+ if(testResp.ok){
+ var testData=await testResp.json();
+ if(!testData.error){
+ solanaConnection=new solanaWeb3.Connection(rpcEndpoints[ri],'confirmed');
  connected=true;
  dbg('✓ Solana RPC connected: '+rpcEndpoints[ri]);
+ }else{
+ dbg('✗ RPC returned error: '+JSON.stringify(testData.error));
+ }
+ }else{
+ dbg('✗ RPC HTTP status: '+testResp.status);
+ }
  }catch(re){
  dbg('✗ RPC failed: '+rpcEndpoints[ri]+' - '+getErrMsg(re));
  }
  }
- if(!connected)throw new Error('All Solana RPC endpoints failed');
+ if(!connected){
+ // Last resort: just use the first one without testing
+ dbg('All RPC tests failed, using default mainnet-beta as fallback');
+ solanaConnection=new solanaWeb3.Connection('https://api.mainnet-beta.solana.com','confirmed');
+ }
 
  isSolana=true;
  document.getElementById('chainBadge').textContent='Solana';
