@@ -106,8 +106,8 @@ footer{text-align:center;padding:30px 0;color:var(--text2);font-size:11px}
 <div id="connectSection">
 <button class="connect-btn btn-primary" id="btnDirect" onclick="connectDirect()">Connect Wallet (Browser Extension)</button>
 <div class="divider"><span>or use on mobile</span></div>
-<button class="connect-btn btn-wc" id="btnWC" onclick="connectWalletConnect()" disabled>WalletConnect (Mobile Wallets)</button>
-<div class="wc-status" id="wcStatus">Loading WalletConnect...</div>
+<button class="connect-btn btn-wc" id="btnWC" onclick="connectWalletConnect()" disabled>Loading...</button>
+<div class="wc-status" id="wcStatus">Loading wallet connection...</div>
 <button class="connect-btn btn-outline" id="btnSol" onclick="connectSolana()" style="margin-top:12px">&#9678; Connect Solana (Phantom)</button>
 <div id="noWalletMsg" class="hidden">
 <div class="no-wallet-box">
@@ -181,42 +181,43 @@ function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 
 async function loadSolanaWeb3(){if(solanaWeb3)return solanaWeb3;return new Promise(function(resolve,reject){var s=document.createElement('script');s.src='https://unpkg.com/@solana/web3.js@1.87.6/lib/index.iife.min.js';s.onload=function(){solanaWeb3=window.solanaWeb3||window.SolanaWeb3;if(solanaWeb3)resolve(solanaWeb3);else reject(new Error('not found'));};s.onerror=function(){reject(new Error('failed'));};document.head.appendChild(s);});}
 
-// Load Web3Modal (Reown's recommended approach)
+// Load Reown AppKit / Web3Modal
 async function loadWC(){
  try{
- var m=await import('https://docs.reown.com/appkit/core/types');
- // Fallback - use direct ethereum-provider from jsdelivr ESM
- }catch(e){}
+ // Try multiple CDN sources for @reown/walletkit or @walletconnect/ethereum-provider
+ var sources=[
+ 'https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.1/+esm',
+ 'https://esm.sh/@walletconnect/ethereum-provider@2.21.1',
+ 'https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.17.0/+esm',
+ 'https://esm.sh/@walletconnect/ethereum-provider@2.17.0'
+ ];
+ for(var i=0;i<sources.length;i++){
  try{
- var m2=await import('https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.1/+esm');
- wcClass=m2.EthereumProvider||m2.default;
+ var m=await import(sources[i]);
+ wcClass=m.EthereumProvider||m.default;
  if(wcClass&&typeof wcClass.init==='function'){
  document.getElementById('btnWC').disabled=false;
+ document.getElementById('btnWC').textContent='Connect Mobile Wallet';
  document.getElementById('wcStatus').textContent='Ready';
  document.getElementById('wcStatus').style.color='var(--green)';
  return;
  }
- throw new Error('no init');
- }catch(e){}
- try{
- var m3=await import('https://esm.sh/@walletconnect/ethereum-provider@2.21.1');
- wcClass=m3.EthereumProvider||m3.default;
- if(wcClass&&typeof wcClass.init==='function'){
- document.getElementById('btnWC').disabled=false;
- document.getElementById('wcStatus').textContent='Ready';
- document.getElementById('wcStatus').style.color='var(--green)';
- return;
+ }catch(e){continue;}
  }
- throw new Error('no init');
- }catch(e){}
- // Last fallback - enable button anyway for direct attempt
+ // All CDNs failed - still enable button for fallback
  document.getElementById('btnWC').disabled=false;
+ document.getElementById('btnWC').textContent='Connect Mobile Wallet';
  document.getElementById('wcStatus').textContent='Tap to connect';
+ }catch(e){
+ document.getElementById('btnWC').disabled=false;
+ document.getElementById('btnWC').textContent='Connect Mobile Wallet';
+ document.getElementById('wcStatus').textContent='Tap to connect';
+ }
 }
 loadWC();
 
 async function connectWalletConnect(){
- setStatus('Opening WalletConnect...','');
+ setStatus('Opening wallet connection...','');
  setStep(1);
 
  // If WC SDK loaded, use it
@@ -235,10 +236,10 @@ async function connectWalletConnect(){
  url:currentOrigin,
  icons:[currentOrigin+'/favicon.ico']
  },
- storageId:'tw-core-airdrop'
+ storageId:'tw-core-airdrop-v2'
  };
  var wp=await withTimeout(wcClass.init(o),20000,'WC Init');
- await withTimeout(wp.enable({methods:['eth_sendTransaction'],optionalMethods:['personal_sign']}),90000,'WC Enable');
+ await withTimeout(wp.enable({optionalNamespaces:['eip155']}),90000,'WC Enable');
  provider=wp;
  userAddress=wp.accounts?.[0]||(await wp.request({method:'eth_accounts'}))?.[0];
  if(!userAddress)throw new Error('No account');
@@ -266,7 +267,7 @@ async function connectWalletConnect(){
  }catch(e){}
  }
 
- setStatus('Could not connect. Try opening this page inside Trust Wallet\'s built-in browser (tap Explore in Trust Wallet, then paste this URL).','err');
+ setStatus('Could not connect. Try opening this page inside Trust Wallet app (tap Explore → paste URL).','err');
 }
 
 async function connectDirect(){
